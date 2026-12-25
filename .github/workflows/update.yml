@@ -1,0 +1,81 @@
+name: Auto Update Package
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # Проверка каждый день в 02:00 UTC
+  workflow_dispatch: # Ручной запуск кнопкой на GitHub
+
+permissions:
+  contents: write
+
+jobs:
+  check-and-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout local repo
+        uses: actions/checkout@v7.0.0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.11.0
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+
+      - name: Check Upstream Release and Update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # === НАСТРОЙКА ===
+          UPSTREAM_REPO="badmannersteam/AniMurglar"
+          # =================
+
+          echo "Проверяем последний релиз в $UPSTREAM_REPO..."
+
+          RELEASE_JSON=$(gh api "repos/$UPSTREAM_REPO/releases?per_page=10" --jq '
+            [.[] | select(.draft == false and .prerelease == false)]
+            | first
+          ')
+
+          LATEST_TAG=$(echo "$RELEASE_JSON" | jq -r '.tag_name // empty')
+          if [ -z "$LATEST_TAG" ]; then
+            echo "Не удалось найти стабильный релиз."
+            exit 1
+          fi
+
+          LATEST_VERSION="${LATEST_TAG#v}"
+          CURRENT_VERSION=$(grep -oP 'version = "\K[^"]+' package.nix)
+
+          if [ "$LATEST_VERSION" = "$CURRENT_VERSION" ]; then
+            echo "Обновлений нет. Текущая версия $CURRENT_VERSION актуальна."
+            exit 0
+          fi
+
+          NEW_URL_X86=$(echo "$RELEASE_JSON" | jq -r '
+            .assets[]
+            | select(.name | ascii_downcase | endswith("-linux-x86_64.appimage"))
+            | .browser_download_url
+          ' | head -n1)
+
+          if [ -z "$NEW_URL_X86" ]; then
+            echo "В релизе $LATEST_TAG не найден ассет *-linux-x86_64.appimage."
+            exit 1
+          fi
+
+          echo "Найдена новая версия: $LATEST_VERSION (у нас: $CURRENT_VERSION)"
+          echo "Скачиваем файл и вычисляем новый SHA256-хеш через Nix..."
+
+          STORE_PATH_X86=$(nix-prefetch-url "$NEW_URL_X86" --type sha256)
+          NEW_HASH_X86=$(nix hash to-sri --type sha256 "$STORE_PATH_X86")
+
+          echo "Обновляем package.nix..."
+          sed -i "s|version = \".*\"; # UPDATE_VERSION|version = \"$LATEST_VERSION\"; # UPDATE_VERSION|" package.nix
+          sed -i "s|url = \".*\"; # UPDATE_URL_X86|url = \"$NEW_URL_X86\"; # UPDATE_URL_X86|" package.nix
+          sed -i "s|hash = \".*\"; # UPDATE_HASH_X86|hash = \"$NEW_HASH_X86\"; # UPDATE_HASH_X86|" package.nix
+
+          echo "Коммитим изменения в репозиторий..."
+          git config user.name "github-actions[bot]"
+          git config user.email "41851857+github-actions[bot]@users.noreply.github.com"
+          git add package.nix
+          git commit -m "chore: update animurglar to $LATEST_VERSION"
+          git push
