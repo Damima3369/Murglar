@@ -32,12 +32,12 @@
 
 let
   pname = "murglar";
-  version = "6.12.167"; # UPDATE_VERSION
+  version = "2.1"; # UPDATE_VERSION
 
   sources = {
     x86_64-linux = {
-      url = "https://github.com/badmannersteam/murglar-downloads/releases/download/Murglar-Desktop-6.12.167/Murglar-Desktop-6.12.167-linux-x64.appimage"; # UPDATE_URL_X86
-      hash = "sha256-ZDlqVw51OumYbbTxy8n28Khe7bq04FFt8u/m2NDXzD4="; # UPDATE_HASH_X86
+      url = "https://github.com/badmannersteam/AniMurglar/releases/download/v2.1/AniMurglar-2.1-linux-x86_64.appimage"; # UPDATE_URL_X86
+      hash = "sha256-clQOn6cbCqKVIbKUAQhFiEiB4e/uscg3RASjr5zcX6I="; # UPDATE_HASH_X86
     };
   };
 
